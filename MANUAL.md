@@ -18,6 +18,11 @@ Este documento reconstruye la configuración a partir del proyecto actual y de l
 | Express | `5.3.0` | Servidor HTTP |
 | @types/node | `26.6.12` | Tipos de Node |
 | @types/express | `5.0.6` | Tipos de Express |
+| dotenv | — | Carga variables desde `.env` |
+| tsconfig-paths | — | Resuelve alias de `paths` del `tsconfig` |
+| prettier | — | Formato consistente del código |
+
+> Las versiones marcadas con `—` dependen del momento de instalación; se añaden con los comandos de la sección 3.
 
 **Filosofía de la configuración:**
 
@@ -41,6 +46,8 @@ node-tsx-test/
 ├── package.json
 ├── package-lock.json
 ├── tsconfig.json
+├── .prettierrc               # Configuración de Prettier
+├── .env                      # Variables de entorno (no versionado)
 └── MANUAL.md
 ```
 
@@ -73,10 +80,19 @@ npx tsc --init
 # 6. Instalar el empaquetador de producción
 npm install -D pkgroll
 
-# 7. Ejecutar en desarrollo
+# 7. Instalar dotenv (variables de entorno)
+npm install dotenv
+
+# 8. Instalar tsconfig-paths (alias de imports)
+npm install -D tsconfig-paths
+
+# 9. Instalar Prettier (formato de código)
+npm install -D prettier
+
+# 10. Ejecutar en desarrollo
 npm run dev
 
-# 8. Compilar para producción
+# 11. Compilar para producción
 npm run build
 ```
 
@@ -126,6 +142,8 @@ Durante el proceso también se ejecutaron comandos que **no forman parte de la c
 }
 ```
 
+> Al instalar los extras de la sección 3, `dotenv` se añade a `dependencies` (se usa en runtime) y `tsconfig-paths` + `prettier` a `devDependencies` (solo desarrollo).
+
 ### Campos clave
 
 - **`"type": "module"`**: todo el proyecto se interpreta como ESM (`import`/`export`). Es obligatorio para que el bundle `.mjs` y los imports modernos funcionen de forma coherente.
@@ -164,6 +182,7 @@ Durante el proceso también se ejecutaron comandos que **no forman parte de la c
     "allowJs": true,
     "esModuleInterop": true,
     "isolatedModules": true,
+    "baseUrl": "./",
 
     // Other Outputs
     "sourceMap": true,
@@ -175,7 +194,11 @@ Durante el proceso también se ejecutaron comandos que **no forman parte de la c
     "exactOptionalPropertyTypes": true,
 
     // Recommended Options
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  },
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]
@@ -210,7 +233,131 @@ Están intencionadamente comentados porque **`tsc` no emite archivos en este pro
 
 ---
 
-## 6. Código fuente
+## 6. Extras: entorno, alias y formato
+
+Estos tres extras complementan la base del proyecto: `dotenv` para configuración por entorno, `tsconfig-paths` para imports con alias y `prettier` para un formato uniforme.
+
+### `dotenv` — variables de entorno
+
+```powershell
+npm install dotenv
+```
+
+Carga las variables definidas en un archivo `.env` dentro de `process.env`. Se importa **al inicio** del entrypoint para que estén disponibles antes que cualquier otro módulo:
+
+```ts
+// src/index.ts
+import "dotenv/config";
+import express from "express";
+// ...
+```
+
+Ejemplo de `.env`:
+
+```dotenv
+PORT=3000
+NODE_ENV=development
+```
+
+- `.env` ya está incluido en `.gitignore` (junto con `.env.*`), por lo que **no se versiona**.
+- Conviene mantener un `.env.example` versionado con las claves (sin valores sensibles) como documentación.
+- `dotenv` va en `dependencies` porque el proceso lo necesita en runtime.
+
+### `tsconfig-paths` — alias de imports
+
+```powershell
+npm install -D tsconfig-paths
+```
+
+Permite resolver las rutas declaradas en `paths` del `tsconfig.json`, evitando imports relativos largos (`../../routes/...`). Primero se declaran en `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  }
+}
+```
+
+Después se habilita el resolvedor al ejecutar:
+
+```powershell
+npx tsx -r tsconfig-paths/register src/index.ts
+```
+
+O directamente en el script de desarrollo:
+
+```json
+{
+  "scripts": {
+    "dev": "tsx watch -r tsconfig-paths/register src/index.ts"
+  }
+}
+```
+
+Con eso, un import como `import homeRoute from "@/routes/home.route";` funciona igual que `./routes/home.route`.
+
+> `tsx` moderno ya resuelve `paths` en muchos casos; `tsconfig-paths` resulta útil para ejecuciones con Node/`ts-node` y para dejar la resolución explícita.
+
+### `prettier` — formato de código
+
+```powershell
+npm install -D prettier
+```
+
+Configuración del proyecto en `.prettierrc`:
+
+```json
+{
+  "semi": true,
+  "singleQuote": true,
+  "printWidth": 80,
+  "tabWidth": 2,
+  "useTabs": false,
+  "bracketSpacing": true,
+  "bracketSameLine": false,
+  "arrowParens": "always",
+  "endOfLine": "lf"
+}
+```
+
+| Opción | Valor | Efecto |
+|---|---|---|
+| `semi` | `true` | Añade punto y coma al final de las sentencias. |
+| `singleQuote` | `true` | Usa comillas simples en JS/TS. |
+| `printWidth` | `80` | Ancho de línea objetivo antes de partir el código. |
+| `tabWidth` | `2` | Un nivel de indentación equivale a 2 espacios. |
+| `useTabs` | `false` | Indenta con espacios, no con tabulaciones. |
+| `bracketSpacing` | `true` | Espacios dentro de llaves: `{ foo }`. |
+| `bracketSameLine` | `false` | El `>` de cierre en HTML/JSX queda en su propia línea. |
+| `arrowParens` | `"always"` | Paréntesis siempre en funciones flecha: `(x) => x`. |
+| `endOfLine` | `"lf"` | Saltos de línea `LF`, consistentes entre sistemas. |
+
+Scripts opcionales para formatear y verificar:
+
+```json
+{
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  }
+}
+```
+
+Y un `.prettierignore` para no formatear artefactos:
+
+```gitignore
+node_modules/
+dist/
+package-lock.json
+```
+
+---
+
+## 7. Código fuente
 
 ### `src/index.ts`
 
@@ -277,7 +424,7 @@ Observaciones:
 
 ---
 
-## 7. Flujo de trabajo
+## 8. Flujo de trabajo
 
 ### Desarrollo
 
@@ -324,7 +471,7 @@ npx tsc --noEmit
 
 ---
 
-## 8. Decisiones técnicas
+## 9. Decisiones técnicas
 
 ### ¿Por qué `tsx` y no `ts-node`?
 
@@ -347,7 +494,7 @@ npx tsc --noEmit
 
 ---
 
-## 9. Solución de problemas
+## 10. Solución de problemas
 
 | Problema | Causa probable | Solución |
 |---|---|---|
@@ -356,11 +503,13 @@ npx tsc --noEmit
 | El servidor no recarga | No se está usando `tsx watch` | Usar `npm run dev`, no `node` directamente. |
 | `EADDRINUSE` en el puerto 3000 | Otro proceso usa el puerto | Cambiar `PORT` o cerrar el proceso anterior. |
 | Errores de tipos en imports de Express | Faltan tipos | `npm install -D @types/express`. |
+| `Cannot find module '@/...'` | Alias de `tsconfig-paths` no resuelto | Declarar `paths` y usar `-r tsconfig-paths/register`. |
+| Las variables de `.env` no llegan a `process.env` | Falta la carga de `dotenv` | Añadir `import "dotenv/config";` al inicio del entrypoint. |
 | `tsc` intenta emitir a `dist` y choca con pkgroll | `outDir`/`rootDir` activos | Mantenerlos comentados o usar `--noEmit`. |
 
 ---
 
-## 10. Referencia rápida de comandos
+## 11. Referencia rápida de comandos
 
 ```powershell
 # Instalación desde cero
@@ -371,6 +520,12 @@ npm run dev
 
 # Chequeo de tipos sin emitir
 npx tsc --noEmit
+
+# Formatear el código
+npx prettier --write .
+
+# Verificar formato sin escribir
+npx prettier --check .
 
 # Build de producción
 npm run build
@@ -388,7 +543,7 @@ npx pkgroll --version
 
 ---
 
-## 11. Reproducción desde cero
+## 12. Reproducción desde cero
 
 ```powershell
 mkdir node-tsx-test
@@ -400,19 +555,23 @@ npm install -D tsx typescript @types/node pkgroll
 npm install express
 npm install -D @types/express
 
+npm install dotenv
+npm install -D tsconfig-paths prettier
+
 npx tsc --init
 ```
 
 Después:
 
 1. Reemplazar `tsconfig.json` por el contenido de la sección 5.
-2. Crear `src/index.ts` y `src/routes/home.route.ts` con el código de la sección 6.
+2. Crear `src/index.ts` y `src/routes/home.route.ts` con el código de la sección 7.
 3. Añadir `"type": "module"`, `"exports": "./dist/index.mjs"` y los scripts `dev`, `build`, `start` al `package.json`.
-4. Ejecutar `npm run dev` y verificar `http://localhost:3000`.
+4. Crear `.prettierrc` con la configuración de la sección 6.
+5. Ejecutar `npm run dev` y verificar `http://localhost:3000`.
 
 ---
 
-## 12. Conclusión
+## 13. Conclusión
 
 Esta configuración es "perfecta" para un proyecto pequeño/mediano porque:
 
